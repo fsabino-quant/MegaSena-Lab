@@ -117,7 +117,7 @@ ui <- navbarPage(
                                 p(class="section-intro", "Todo real apostado deixa de ter outro uso. Veja quanto o mesmo dinheiro acumularia se fosse aplicado. Apostar e poupar não são equivalentes: a loteria oferece uma chance ínfima de um ganho extraordinário."),
                                 sliderInput("juro", "Retorno real anual hipotético (%)", 0, 10, 4, 0.5), sliderInput("op_anos", "Anos", 1, 50, 30), numericInput("op_apostas", "Apostas simples por semana", 3, min=0), tableOutput("topor")
                        ),
-                       tabPanel("Sorteios", br(), actionButton("ant", "Anterior"), actionButton("prox", "Próximo"), actionButton("ult", "Último"), actionButton("alea", "Sorteio aleatório"), h4(textOutput("qual")), fluidRow(column(7, uiOutput("grade")), column(5, h4("Seis dezenas mais frequentes"), p(class="small-note","Sair mais no passado não aumenta a chance futura."), tableOutput("top")))),
+                       tabPanel("Sorteios", br(), actionButton("ant", "Anterior"), actionButton("prox", "Próximo"), actionButton("ult", "Último"), actionButton("alea", "Concurso antigo ao acaso"), h4(textOutput("qual")), fluidRow(column(7, uiOutput("grade")), column(5, h4("Seis dezenas mais frequentes"), p(class="small-note","Sair mais no passado não aumenta a chance futura."), tableOutput("top"))), hr(), h4("Surpresinha"), p(class="small-note","Seis dezenas escolhidas ao acaso. Têm a mesma chance de qualquer outra combinação."), actionButton("surpresa","Gerar surpresinha"), uiOutput("surpresa_bolas")),
                        tabPanel("Desafio dos mitos", br(),
                                 p(class="section-intro", "Oito perguntas sorteadas sobre escolhas, probabilidades e rateio, sendo pelo menos duas sobre bolões. Algumas parecem intuitivas, mas será que estão corretas?"),
                                 actionButton("novo_quiz", "Sortear novo desafio"), br(), br(), uiOutput("quiz_ui"), actionButton("corrigir_quiz", "Conferir respostas"), br(), br(), uiOutput("quiz_resultado")
@@ -259,6 +259,8 @@ server <- function(input, output, session) {
   paste0("Comparamos quantas dezenas cada concurso repete do anterior com o esperado em sorteios independentes e sem vício. p-valor = ", format.pval(pv,digits=2,decimal.mark=","), ". ", if(pv>0.05) "Ao nível de 5%, não há evidência de dependência entre concursos consecutivos." else "Ao nível de 5%, as repetições diferem do esperado.", " Este teste não avalia outras formas de dependência.") })
   output$qui_dezena <- renderText({ d<-dados(); n<-nrow(d); ini<-(max(1,n%/%1000)-1)*1000+1; z<-d[ini:n,]; m<-nrow(z); f<-tabulate(unlist(z[paste0("d",1:6)]),nbins=60); desvio<-(f-m*0.1)/sqrt(m*0.1*0.9); i<-which.max(abs(desvio)); pa<-min(1,60*2*pnorm(-abs(desvio[i])))
   paste0("No bloco mais recente, a dezena que mais se afasta do esperado é a ", i, " (", f[i], " vezes, contra cerca de ", round(m*0.1), "). Considerando que examinamos 60 dezenas, o p-valor ajustado (Bonferroni) é ", format(round(pa,2),decimal.mark=","), if(pa>0.05) ": nenhuma dezena, isoladamente, é significativa ao nível de 5%." else ": o desvio dessa dezena é significativo ao nível de 5%.", " Frequências, sozinhas, não demonstram irregularidade no sorteio.") })
+  surpresa <- eventReactive(input$surpresa, sort(sample(1:60, 6)))
+  output$surpresa_bolas <- renderUI(div(lapply(sprintf("%02d", surpresa()), span, class="bola")))
 }
 
 shinyApp(ui, server)
