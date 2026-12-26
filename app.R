@@ -1,203 +1,264 @@
-# MegaSena Lab: laboratório de probabilidade e decisão. Rode com shiny::runApp()
+# MegaSena Lab v2.0
+# Fernando Sabino | ALEA - Applied Research & Analytics
+# Requer: shiny. Execute com shiny::runApp()
+
 library(shiny)
 
 TOTAL <- choose(60, 6)
 ARQ <- "dados/processed/megasena_modelo.csv"
-rs <- function(x, d = 2) paste("R$", format(round(x, d), big.mark = ".", decimal.mark = ",", nsmall = d, scientific = FALSE, trim = TRUE))
-um_em <- function(p) paste("1 em", format(round(1 / p), big.mark = ".", decimal.mark = ",", scientific = FALSE))
-pct <- function(x) paste0(format(signif(100 * x, 3), decimal.mark = ",", scientific = FALSE), "%")
-probs <- function(n) dhyper(4:6, 6, 54, n)  # quadra, quina, sena
+PRECO_PADRAO <- 6 # conferir/atualizar conforme tarifa vigente da CAIXA
 
-# Utilidade: preço máximo e equivalente certo
-utilidade <- function(tipo, W, J, p, preco) {
-  u <- switch(tipo, linear = identity, log = log, convexa = function(w) w^2)
-  inv <- switch(tipo, linear = identity, log = exp, convexa = sqrt)
-  f <- switch(tipo,
-              linear = function(c) p * J - c,
-              log = function(c) log1p(-c / W) + p * (log(W - c + J) - log(W - c)),
-              convexa = function(c) -2 * W * c + c^2 + p * (J^2 + 2 * J * (W - c)))
-  topo <- W * (1 - 1e-9)
-  cmax <- if (f(topo) > 0) W else uniroot(f, c(0, topo), tol = 1e-10)$root
-  list(cmax = cmax, ec = inv(p * u(W - preco + J) + (1 - p) * u(W - preco)))
+rs <- function(x, d = 2) paste0("R$ ", format(round(x, d), big.mark = ".", decimal.mark = ",", nsmall = d, scientific = FALSE, trim = TRUE))
+pct <- function(x, d = 3) paste0(format(round(100 * x, d), big.mark = ".", decimal.mark = ",", nsmall = d), "%")
+um_em <- function(p) ifelse(p <= 0, "Impossível", paste0("1 em ", format(round(1 / p), big.mark = ".", decimal.mark = ",", scientific = FALSE)))
+prob_hits <- function(n) dhyper(0:n, m = 6, n = 54, k = n)
+# Probabilidade de haver ao menos uma combinação premiada na faixa r
+prob_faixa <- function(n, r) {
+  ks <- 0:n
+  sum(dhyper(ks, m=6, n=54, k=n) * (choose(ks, r) * choose(n-ks, 6-r) > 0), na.rm=TRUE)
 }
 
-# Efeito aniversário: popularidade relativa conforme as dezenas (cenário)
-g <- expand.grid(a = 0:6, b = 0:6); g <- g[g$a + g$b <= 6, ]
-g$p <- choose(12, g$a) * choose(19, g$b) * choose(29, 6 - g$a - g$b) / TOTAL
+# Modelo simples de utilidade, mantido na área técnica.
+utilidade <- function(tipo, W, J, p, preco) {
+  if (tipo == "log") {
+    f <- function(c) p * log(W - c + J) + (1 - p) * log(W - c) - log(W)
+    topo <- W * (1 - 1e-10)
+    cmax <- if (f(0) <= 0) 0 else if (f(topo) >= 0) topo else uniroot(f, c(0, topo))$root
+    ec <- exp(p * log(W - preco + J) + (1 - p) * log(W - preco))
+  } else if (tipo == "linear") {
+    cmax <- p * J
+    ec <- W - preco + p * J
+  } else {
+    u <- function(w) w^2
+    f <- function(c) p * u(W - c + J) + (1 - p) * u(W - c) - u(W)
+    topo <- W * (1 - 1e-10)
+    cmax <- if (f(0) <= 0) 0 else if (f(topo) >= 0) topo else uniroot(f, c(0, topo))$root
+    ec <- sqrt(p * u(W - preco + J) + (1 - p) * u(W - preco))
+  }
+  list(cmax = cmax, ec = ec)
+}
 
-escuro <- function() par(bg = "#121d33", fg = "#9db0c8", col.axis = "#9db0c8", col.lab = "#e6eef8")
+# Banco de perguntas: raciocínio probabilístico e econômico, sem padrão de respostas binárias.
+QUIZ <- list(
+  list(q="Um bolão registra 100 combinações simples distintas. Qual é sua chance de Sena em um concurso?", a="100 em 50.063.860", opts=c("1 em 50.063.860","100 em 50.063.860","1 em 500.638,6","Depende do número de cotas"), hint="O total de combinações possíveis é 50.063.860. O bolão cobre 100 delas. As cotas não entram nesse cálculo.", e="A chance é 100/50.063.860. O número de cotas define como custo e prêmio são repartidos, não a chance do conjunto."),
+  list(q="Você escolhe seis dezenas entre 1 e 31 por serem datas de aniversário. Qual é a consequência mais plausível?", a="Maior possibilidade de dividir o prêmio", opts=c("Maior chance de sorteio","Menor chance de sorteio","Maior possibilidade de dividir o prêmio","Garantia de prêmio menor"), hint="Pense em duas coisas diferentes: a chance de a combinação ser sorteada e quantas pessoas podem ter escolhido a mesma combinação.", e="Todas as combinações têm a mesma chance. Datas pessoais podem tornar certas escolhas mais populares e aumentar a possibilidade de haver outros ganhadores."),
+  list(q="Você faz uma aposta simples três vezes por semana durante 50 anos. Qual é a chance aproximada de acertar ao menos uma Sena?", a="1 em 6.400", opts=c("1 em 64","1 em 640","1 em 6.400","1 em 64.000"), hint="São cerca de 7.800 concursos. Compare com 50 milhões de combinações.", e="7.800 tentativas em 50.063.860 combinações dão cerca de 1 em 6.400."),
+  list(q="Uma aposta de 7 dezenas custa sete vezes o preço simples. Como sua chance de Sena se compara?", a="Também é sete vezes maior", opts=c("Duas vezes maior","Seis vezes maior","Também é sete vezes maior","Quarenta e nove vezes maior"), hint="A aposta de sete dezenas contém sete grupos distintos de seis. Cada grupo equivale a uma aposta simples.", e="A cobertura e o custo aumentam na mesma proporção: sete vezes. Isso não torna a aposta sete vezes mais eficiente por real gasto."),
+  list(q="Duas pessoas registram a mesma combinação no mesmo concurso. Quantas combinações distintas estão cobertas por essas duas apostas?", a="Uma combinação distinta", opts=c("Uma combinação distinta","Duas combinações distintas","Sete combinações distintas","Depende das cotas"), hint="Compare os conjuntos de números escolhidos. Se são exatamente iguais, eles representam resultados diferentes ou repetem a mesma combinação?", e="Há duas apostas registradas, mas apenas uma combinação distinta coberta. Se ela for sorteada, os dois bilhetes dividem o prêmio entre si."),
+  list(q="Qual é a possível vantagem de escolher uma combinação menos popular?", a="Reduzir a chance de dividir o prêmio", opts=c("Aumentar a chance de sorteio","Reduzir a chance de dividir o prêmio","Garantir um prêmio maior","Eliminar o risco de não ganhar"), hint="A escolha não muda o mecanismo do sorteio. Pense no que acontece depois de uma combinação ser sorteada: quantos bilhetes podem ter acertado junto com você?", e="Uma combinação menos popular não tem maior chance de ser sorteada. Se vencer, porém, pode haver menos outros ganhadores e uma parcela individual maior."),
+  list(q="Um bolão aumenta de 10 para 20 cotas, mas continua comprando as mesmas 100 combinações. O que muda?", a="A participação individual no custo e no prêmio", opts=c("A chance de Sena do bolão","A quantidade de combinações cobertas","A participação individual no custo e no prêmio","A probabilidade de cada combinação"), hint="As combinações compradas permaneceram iguais. O que as cotas repartem entre os participantes?", e="A chance do conjunto continua 100 em 50.063.860. Com o dobro de cotas iguais, cada participante assume uma fração menor do custo e recebe a mesma fração menor de eventual prêmio."),
+  list(q="Uma aposta com 8 dezenas contém quantas combinações simples de seis números?", a="28 combinações", opts=c("8 combinações","14 combinações","21 combinações","28 combinações"), hint="Escolher 6 entre 8 é o mesmo que escolher os 2 que ficam de fora. Quantos pares diferentes existem entre 8 números?", e="São 28 combinações simples. Por isso, o custo e a chance de Sena equivalem a 28 apostas simples distintas."),
+  list(q="Uma combinação não aparece há 200 concursos. Qual é sua chance relativa no próximo sorteio?", a="A mesma de qualquer outra combinação", opts=c("Maior, por estar atrasada","Menor, por nunca ter saído","A mesma de qualquer outra combinação","Depende da dezena mais frequente"), hint="Os sorteios são independentes. O histórico altera as 50.063.860 possibilidades do próximo concurso?", e="Cada combinação específica continua com probabilidade 1 em 50.063.860 em cada concurso. Os sorteios são independentes: resultados passados não alteram essa probabilidade."),
+  list(q="Imagine um prêmio de R$ 1 bilhão e 500 milhões de apostas espalhadas ao acaso. Quanto vale, em média, a chance na Sena de um bilhete de R$ 6?", a="Cerca de R$ 2", opts=c("Cerca de R$ 2","Cerca de R$ 6","Cerca de R$ 20","Cerca de R$ 200"), hint="Sozinho, você teria R$ 20 por bilhete (1 bilhão dividido por 50 milhões). Mas quantas outras apostas, entre 500 milhões, tenderiam a acertar junto?", e="Há, em média, cerca de dez outras apostas vencedoras. A parcela esperada é perto de 10% do prêmio, e o bilhete vale cerca de R$ 2 na faixa principal."),
+  list(q="Bolão A: 50 combinações e 10 cotas. Bolão B: 100 combinações e 40 cotas. Qual tem maior chance de acertar a Sena?", a="O bolão B", opts=c("O bolão A","O bolão B","Os dois têm a mesma chance","Depende de quantas cotas você comprar"), hint="A chance do bolão depende do que foi apostado, não de como foi repartido.", e="B cobre o dobro de combinações. Em compensação, cada cota dele representa uma fatia menor do prêmio."),
+  list(q="Com R$ 60, você pode fazer 10 apostas simples sozinho ou comprar 10% de um bolão com 100 combinações. O que o bolão oferece?", a="Mais chance de acertar, com uma fatia menor", opts=c("Mais chance de acertar, com uma fatia menor","A mesma chance, com um prêmio maior","Mais chance de acertar, com o prêmio inteiro","Menos chance, com uma fatia menor"), hint="Compare quantas combinações concorrem em cada caso e quanto do prêmio seria seu.", e="O bolão concorre com 100 combinações em vez de 10, mas você recebe 10% do prêmio. A chance é dez vezes maior e a fatia, dez vezes menor.")
+)
 
-ui <- fluidPage(
-  tags$head(tags$style(HTML("
-    body{background:#0c1424;color:#e6eef8;font-family:'Segoe UI',system-ui,sans-serif}
-    .container-fluid{max-width:1100px}
-    .topo{background:linear-gradient(120deg,#13233f,#0f3b3a);border:1px solid #24405f;border-radius:18px;padding:26px 30px;margin:18px 0}
-    .topo h1{font-size:54px;font-weight:800;margin:0;color:#fff} .topo p{color:#9fe9dc;font-size:18px}
-    .bola{display:inline-flex;width:52px;height:52px;margin:5px;border-radius:50%;align-items:center;justify-content:center;font-weight:800;font-size:20px;color:#10203a;background:radial-gradient(circle at 32% 28%,#fff,#dbe4ee 55%,#8fa3b8)}
-    .grade{display:grid;grid-template-columns:repeat(10,1fr);gap:6px;max-width:560px}
-    .casa{text-align:center;padding:7px 0;border-radius:50px;border:1px solid #2b4263;color:#9db0c8}
-    .casa.on{background:#2dd4bf;border-color:#2dd4bf;color:#06201d;font-weight:800}
-    .nav-tabs{border-color:#24405f} .nav-tabs>li>a{color:#9db0c8}
-    .nav-tabs>li>a:hover{background:#162542;border-color:#24405f}
-    .nav-tabs>li.active>a,.nav-tabs>li.active>a:focus,.nav-tabs>li.active>a:hover{background:#2dd4bf;color:#06201d;border-color:#2dd4bf;font-weight:700}
-    .tab-content{background:#121d33;border:1px solid #24405f;border-top:0;padding:8px 26px 26px}
-    .table{background:#162542;font-size:16px} .table th{color:#2dd4bf}
-    .table td,.table th{border-color:#2b4263!important}
-    .form-control,.selectize-input,.selectize-dropdown,.input-group-addon{background:#0c1424!important;color:#e6eef8!important;border-color:#2b4263!important}
-    .selectize-input .item{background:#2dd4bf!important;color:#06201d!important}
-    .btn{background:#1b3050;color:#e6eef8;border-color:#2dd4bf;margin-right:6px}
-    .btn:hover,.btn:focus{background:#2dd4bf;color:#06201d}
-    .irs-bar,.irs-single{background:#2dd4bf!important;border-color:#2dd4bf!important;color:#06201d!important}
-    .irs-min,.irs-max,.irs-grid-text{color:#9db0c8!important}
-  "))),
-  div(class = "topo", h1("MegaSena Lab"),
-      p("A matemática por trás da sorte. Este aplicativo não sugere números."),
-      uiOutput("bolas")),
-  tabsetPanel(
-    tabPanel("Sorteios", br(),
-             actionButton("ant", "Anterior"), actionButton("prox", "Próximo"),
-             actionButton("ult", "Último"), actionButton("alea", "Ver um sorteio ao acaso"),
-             h4(textOutput("qual")),
-             fluidRow(column(7, uiOutput("grade")), column(5, h4("Mais sorteadas no histórico"), tableOutput("top"))),
-             fileInput("csv", "Base (megasena_modelo.csv), se não for achada na pasta do projeto", accept = ".csv")),
-    tabPanel("Probabilidades", br(),
-             sliderInput("n", "Dezenas na aposta", 6, 20, 6),
-             numericInput("preco", "Preço da aposta simples (R$)", 6, min = 0.01),
-             tableOutput("tprob"),
-             p("Probabilidade de acertar exatamente 4, 5 ou 6 das dezenas sorteadas.")),
-    tabPanel("Simulador", br(),
-             sliderInput("anos", "Anos jogando", 1, 50, 30),
-             sliderInput("sem", "Apostas por semana (dezenas por aposta: aba Probabilidades)", 1, 10, 3),
-             numericInput("seed", "Semente", 2026),
-             tableOutput("tsim"), plotOutput("gsim", height = 300)),
-    tabPanel("Efeito aniversário", br(),
-             selectizeInput("dez", "Escolha 6 dezenas", 1:60, c(3, 7, 11, 21, 25, 30), TRUE, options = list(maxItems = 6)),
-             sliderInput("r1", "Popularidade relativa de cada dezena de 1 a 12", 1, 2, 1.42, 0.01),
-             sliderInput("r2", "Popularidade relativa de cada dezena de 13 a 31", 1, 2, 1.16, 0.01),
-             numericInput("apostas", "Apostas simples no concurso", 5e8, min = 0),
-             tableOutput("taniv"),
-             p("Cenário hipotético. Os valores iniciais vêm de uma estimativa preliminar (32 a 60 = 1). A chance de sair não muda; muda a divisão do prêmio.")),
-    tabPanel("Utilidade e valor", br(),
-             selectInput("tipo", "Função de utilidade", c("Logarítmica (avesso ao risco)" = "log", "Linear (neutro)" = "linear", "Convexa (propenso ao risco)" = "convexa")),
-             numericInput("W", "Riqueza inicial (R$)", 50000, min = 100),
-             numericInput("J", "Prêmio individual (R$)", 1e9, min = 0),
-             tableOutput("tutil"),
-             p("Considera só a Sena em aposta simples, sem divisão do prêmio."),
-             h4("Custo de oportunidade"),
-             sliderInput("juro", "Retorno real anual (%)", 0, 10, 4, 0.5),
-             p("Usa os anos e as apostas semanais do Simulador."), tableOutput("topor")),
-    tabPanel("Mitos", br(),
-             radioButtons("q1", "Uma dezena atrasada tem mais chance de sair?", c("Sim", "Não"), character(0)),
-             radioButtons("q2", "01-02-03-04-05-06 é menos provável que outra combinação?", c("Sim", "Não"), character(0)),
-             radioButtons("q3", "Jogar as mesmas dezenas toda semana aumenta a chance em cada concurso?", c("Sim", "Não"), character(0)),
-             radioButtons("q4", "Escolher dezenas acima de 31 aumenta a chance de acertar?", c("Sim", "Não"), character(0)),
-             uiOutput("mitos")),
-    tabPanel("Histórico", br(),
-             plotOutput("ghist"), textOutput("qui"),
-             p("Frequência passada não prevê o próximo concurso."))
-  )
+css <- "
+body{background:#0c1424;color:#e6eef8;font-family:'Segoe UI',system-ui,sans-serif}
+.container-fluid{max-width:1180px}.topo{background:linear-gradient(120deg,#13233f,#0f3b3a);border:1px solid #24405f;border-radius:18px;padding:24px 30px;margin:18px 0}
+.topo h1{font-size:48px;font-weight:800;margin:0;color:#fff}.topo p{color:#9fe9dc;font-size:17px;margin:5px 0 0}
+.navbar{background:#101c30;border:0}.navbar-default .navbar-nav>li>a{color:#c0ccda}.navbar-default .navbar-nav>.active>a,.navbar-default .navbar-nav>.active>a:hover{background:#2dd4bf;color:#06201d;font-weight:700}
+.navbar-default .navbar-brand{color:#fff}.well,.panel,.tab-content{background:#121d33;color:#e6eef8;border-color:#29415f}.well{border-radius:12px}
+.form-control,.selectize-input,.selectize-dropdown{background:#0c1424!important;color:#e6eef8!important;border-color:#2b4263!important}
+.btn{background:#1b3050;color:#e6eef8;border:1px solid #2dd4bf}.btn:hover{background:#2dd4bf;color:#06201d}
+.table{color:#e6eef8;background:#162542}.table th{color:#2dd4bf}.table td,.table th{border-color:#2b4263!important}
+.metric{background:#162542;border:1px solid #29415f;border-radius:12px;padding:14px;margin:5px 0}.metric b{display:block;color:#2dd4bf;font-size:23px}
+.bola{display:inline-flex;width:45px;height:45px;margin:4px;border-radius:50%;align-items:center;justify-content:center;font-weight:800;color:#10203a;background:radial-gradient(circle at 32% 28%,#fff,#dbe4ee 55%,#8fa3b8)}
+.small-note{color:#aab8ca;font-size:13px}.section-intro{font-size:16px;color:#c4d0df;line-height:1.55}.callout{border-left:4px solid #2dd4bf;padding:10px 14px;background:#162542;border-radius:5px;margin:12px 0}
+.grade{display:grid;grid-template-columns:repeat(10,1fr);gap:4px}.casa{text-align:center;padding:6px 0;border:1px solid #29415f;border-radius:6px}.casa.on{background:#2dd4bf;color:#06201d;font-weight:800}
+.shiny-output-error-validation{color:#ffd37a}
+"
+
+ui <- navbarPage(
+  title = "MegaSena Lab", id = "nav", header = tagList(tags$head(tags$style(HTML(css)))),
+  windowTitle = "MegaSena Lab | ALEA",
+  tabPanel("Explore",
+           fluidRow(column(12, div(class="topo", h1("MegaSena Lab"), p("A probabilidade e a economia por trás da sorte. Entenda as suas chances antes de apostar."), uiOutput("bolas_topo")))),
+           tabsetPanel(id="explore_tabs", type="tabs",
+                       tabPanel("Comece aqui", br(),
+                                h3("A loteria é mais do que escolher seis números"),
+                                p(class="section-intro", "Explore o custo de uma aposta, compare probabilidades, teste uma combinação e descubra como bolões e escolhas populares afetam o prêmio."),
+                                fluidRow(
+                                  column(4, div(class="metric", h4("Monte sua aposta"), p("Compare 6, 7 ou mais dezenas."), actionButton("go_aposta", "Montar aposta"))),
+                                  column(4, div(class="metric", h4("Teste suas dezenas"), p("Veja como sua combinação teria se saído no histórico."), actionButton("go_historico", "Testar combinação"))),
+                                  column(4, div(class="metric", h4("Entenda os bolões"), p("Divida custos e prêmios sem confundir cotas com chances."), actionButton("go_bolao", "Simular bolão")))
+                                ),
+                                div(class="callout", strong("Uma ideia fundamental: "), "nenhuma combinação tem maior chance de ser sorteada. O que pode mudar é quantas combinações você compra e, se acertar, com quantas pessoas divide o prêmio."),
+                                h4("Aprenda jogando"), actionButton("go_quiz", "Começar desafio dos mitos")
+                       ),
+                       tabPanel("Monte sua aposta", br(),
+                                p(class="section-intro", "Escolha quantas dezenas deseja marcar. O aplicativo mostra quantas combinações simples estão incluídas, quanto custa a aposta e como a chance muda."),
+                                sidebarLayout(
+                                  sidebarPanel(selectizeInput("aposta_dezenas", "Escolha suas dezenas", choices=1:60, selected=1:6, multiple=TRUE, options=list(maxItems=20)), numericInput("preco_simples", "Preço de uma combinação simples (R$)", PRECO_PADRAO, min=0.01, step=0.5),
+                                               uiOutput("dezenas_exemplo"), p(class="small-note", "Escolha de 6 a 20 dezenas. O preço deve ser atualizado conforme a tarifa vigente da CAIXA.")),
+                                  mainPanel(uiOutput("aposta_metricas"), tableOutput("aposta_tabela"), div(class="callout", uiOutput("aposta_explicacao")))
+                                )
+                       ),
+                       tabPanel("Minhas dezenas", br(),
+                                p(class="section-intro", "Escolha seis dezenas e compare com os concursos disponíveis na base histórica. É uma retrospectiva, não uma previsão."),
+                                selectizeInput("minhas_dezenas", "Sua combinação", choices=1:60, selected=c(7,13,21,32,45,58), multiple=TRUE, options=list(maxItems=6)),
+                                actionButton("testar_dezenas", "Comparar com o histórico"), br(), br(), uiOutput("resultado_historico"), tableOutput("ultimos_acertos"), plotOutput("linha_acertos", height=260)
+                       ),
+                       tabPanel("Bolão", br(),
+                                p(class="section-intro", "Um bolão permite dividir o custo de várias combinações. As cotas dividem também eventual prêmio. Elas não aumentam, por si só, a chance do conjunto."),
+                                sidebarLayout(
+                                  sidebarPanel(numericInput("bolao_combos", "Combinações simples distintas", 20, min=1, max=500000, step=1), numericInput("bolao_cotas", "Número de cotas iguais", 10, min=1, max=10000, step=1), numericInput("bolao_preco", "Preço por combinação simples (R$)", PRECO_PADRAO, min=0.01), numericInput("bolao_premio", "Prêmio hipotético (R$)", 1000000000, min=0)),
+                                  mainPanel(uiOutput("bolao_metricas"), div(class="callout", "A simulação supõe combinações distintas e cotas iguais. Regras reais de bolões, tarifas e divisão devem ser conferidas no comprovante oficial.") )
+                                )
+                       ),
+                       tabPanel("Datas e rateio", br(),
+                                p(class="section-intro", "Datas de aniversário e outros números simbólicos podem influenciar as escolhas. Isso não muda a chance de sorteio, mas pode mudar quantas pessoas dividem o prêmio se a combinação sair."),
+                                selectizeInput("datas_dezenas", "Monte uma combinação de seis dezenas", choices=1:60, selected=c(5,12,17,24,31,44), multiple=TRUE, options=list(maxItems=6)),
+                                uiOutput("datas_resultado"),
+                                div(class="callout", strong("Atenção: "), "a popularidade real das combinações não é observada diretamente. A quantidade de dezenas entre 1 e 31 é apenas uma proxy baseada na hipótese de escolha por datas pessoais. Todas as combinações continuam com a mesma probabilidade de sorteio.")
+                       ),
+                       tabPanel("O preço de apostar", br(),
+                                p(class="section-intro", "Todo real apostado deixa de ter outro uso. Veja quanto o mesmo dinheiro acumularia se fosse aplicado. Apostar e poupar não são equivalentes: a loteria oferece uma chance ínfima de um ganho extraordinário."),
+                                sliderInput("juro", "Retorno real anual hipotético (%)", 0, 10, 4, 0.5), sliderInput("op_anos", "Anos", 1, 50, 30), numericInput("op_apostas", "Apostas simples por semana", 3, min=0), tableOutput("topor")
+                       ),
+                       tabPanel("Sorteios", br(), actionButton("ant", "Anterior"), actionButton("prox", "Próximo"), actionButton("ult", "Último"), actionButton("alea", "Sorteio aleatório"), h4(textOutput("qual")), fluidRow(column(7, uiOutput("grade")), column(5, h4("Seis dezenas mais frequentes"), p(class="small-note","Sair mais no passado não aumenta a chance futura."), tableOutput("top")))),
+                       tabPanel("Desafio dos mitos", br(),
+                                p(class="section-intro", "Oito perguntas sorteadas sobre escolhas, probabilidades e rateio, sendo pelo menos duas sobre bolões. Algumas parecem intuitivas, mas será que estão corretas?"),
+                                actionButton("novo_quiz", "Sortear novo desafio"), br(), br(), uiOutput("quiz_ui"), actionButton("corrigir_quiz", "Conferir respostas"), br(), br(), uiOutput("quiz_resultado")
+                       ),
+                       tabPanel("Simulador", br(),
+                                p(class="section-intro", "Imagine milhares de pessoas repetindo o mesmo padrão de apostas. O simulador mostra a distribuição de resultados possíveis. Os valores são cenários, não previsões."),
+                                sidebarLayout(
+                                  sidebarPanel(sliderInput("sim_anos", "Anos jogando", 1, 50, 10), sliderInput("sim_sem", "Concursos por semana", 1, 3, 3), sliderInput("sim_cartoes", "Cartões por concurso", 1, 20, 1), sliderInput("sim_n", "Dezenas por cartão", 6, 10, 6), numericInput("sim_preco", "Preço da combinação simples (R$)", PRECO_PADRAO, min=0.01)),
+                                  mainPanel(uiOutput("sim_metricas"), plotOutput("sim_grafico", height=320), p(class="small-note", "Cada barra mostra quantas pessoas ganharam aquele número de vezes (Quadra, Quina ou Sena), sem considerar o valor recebido. Ganhar não significa recuperar o que foi gasto. A simulação supõe cartões com dezenas escolhidas ao acaso.") )
+                                )
+                       )
+           )
+  ),
+  tabPanel("Laboratório (avançado)", 
+           p(class="section-intro", "Área avançada para estudantes, economistas e pesquisadores. Aqui ficam os modelos e conceitos que exigem maior familiaridade com probabilidade, estatística e teoria econômica."),
+           tabsetPanel(type="pills",
+                       tabPanel("Dados", br(), fileInput("csv", "Carregar base histórica (CSV)", accept=".csv"), p(class="small-note", "Opcional. A base deve conter concurso, data e as colunas d1 a d6.")),
+                       tabPanel("Efeito aniversário", br(), p("Cenário de popularidade: as dezenas associadas a datas podem ser escolhidas com maior frequência. A chance de sorteio não muda; o rateio potencial pode mudar."), selectizeInput("dez", "Escolha seis dezenas", 1:60, c(3,7,11,21,25,30), TRUE, options=list(maxItems=6)), sliderInput("r1", "Popularidade relativa das dezenas 1 a 12", 1, 2, 1.42, 0.01), sliderInput("r2", "Popularidade relativa das dezenas 13 a 31", 1, 2, 1.16, 0.01), numericInput("apostas", "Apostas simples equivalentes no concurso", 5e8, min=0), tableOutput("taniv"), div(class="callout", uiOutput("aniv_texto")), p(class="small-note", "Os parâmetros de popularidade são hipóteses de cenário, não observação direta das combinações vendidas.")),
+                       tabPanel("Utilidade esperada", br(), p("Exercício simplificado: considera apenas a Sena, sem rateio, e compara a utilidade esperada da aposta com a riqueza sem apostar."), selectInput("tipo", "Função de utilidade", c("Logarítmica (avessa ao risco)"="log", "Linear (neutra ao risco)"="linear", "Convexa (propensa ao risco)"="convexa")), numericInput("W", "Riqueza inicial (R$)", 50000, min=100), numericInput("J", "Prêmio individual hipotético (R$)", 1e9, min=0), numericInput("custo_util", "Custo da aposta (R$)", PRECO_PADRAO, min=0.01), tableOutput("tutil"), div(class="callout", strong("Como ler: "), "o preço máximo é o que deixa a pessoa indiferente entre apostar e não apostar. O equivalente certo é a riqueza garantida que daria a mesma satisfação que ficar com a aposta. O valor esperado pode ser positivo e, ainda assim, alguém avesso ao risco recusar. O exercício supõe um único ganhador e ignora Quina, Quadra, impostos e o prazer de jogar.")),
+                       tabPanel("Histórico e qui-quadrado", br(), plotOutput("ghist", height=380), textOutput("qui"), h4("Teste por blocos de concursos"), tableOutput("qui_blocos"), textOutput("qui_dezena"), h4("Um sorteio depende do anterior?"), textOutput("dep"), p(class="small-note", "Blocos de 1.000 concursos (o último reúne o restante). Recorte exploratório: rejeitar a uniformidade em um bloco não indica dependência entre sorteios, não prova vício e não permite prever dezenas."), p(class="small-note", "O teste compara frequências observadas com a hipótese de uniformidade. Diferenças históricas não permitem prever o próximo sorteio."))
+           )
+  ),
+  tabPanel("Sobre", br(), h3("MegaSena Lab"), p("Projeto de pesquisa, experimentação e divulgação científica sobre probabilidade, estatística e economia das loterias."), p("Desenvolvido por Fernando Sabino, Professor de Economia e Estatística da UFRGS."), p(tags$a(href="https://www.ufrgs.br/fce/fernando-augusto-boeira-sabino-da-silva/", "Página institucional: FCE/UFRGS")), p(tags$a(href="https://github.com/fsabino-quant/MegaSena-Lab", "Código-fonte no GitHub")), p("ALEA | Applied Research & Analytics"), p("O aplicativo não prevê sorteios, não recomenda números e não transforma resultados passados em vantagem futura."))
 )
 
 server <- function(input, output, session) {
-  output$tprob <- renderTable({
-    p <- probs(input$n)
-    data.frame(Faixa = c("Quadra", "Quina", "Sena"), Probabilidade = sapply(p, um_em),
-               "Custo da aposta" = rs(choose(input$n, 6) * input$preco), check.names = FALSE)
+  # Navegação rápida da página inicial.
+  observeEvent(input$go_aposta, updateTabsetPanel(session, "explore_tabs", selected="Monte sua aposta"))
+  observeEvent(input$go_historico, updateTabsetPanel(session, "explore_tabs", selected="Minhas dezenas"))
+  observeEvent(input$go_bolao, updateTabsetPanel(session, "explore_tabs", selected="Bolão"))
+  observeEvent(input$go_quiz, updateTabsetPanel(session, "explore_tabs", selected="Desafio dos mitos"))
+  
+  output$dezenas_exemplo <- renderUI({
+    n <- length(input$aposta_dezenas); d <- sort(as.integer(input$aposta_dezenas))
+    div(tags$b(paste(n, "dezenas selecionadas")), div(lapply(d, function(i) span(class="bola", sprintf("%02d", i)))))
   })
-  sim <- reactive({
-    req(input$preco)
-    set.seed(input$seed)
-    D <- input$anos * 52 * input$sem
-    p <- probs(input$n)
-    list(D = D, p = p, x = rmultinom(10000, D, c(1 - sum(p), p)))
+  output$aposta_metricas <- renderUI({
+    n <- length(input$aposta_dezenas); shiny::validate(shiny::need(n >= 6, "Escolha pelo menos seis dezenas.")); comb <- choose(n,6); custo <- comb * input$preco_simples
+    pS <- comb / TOTAL; pQ <- phyper(4-1, 6, 54, n, lower.tail=FALSE); pQu <- phyper(5-1,6,54,n,lower.tail=FALSE)
+    fluidRow(column(4,div(class="metric", "Combinações simples", tags$b(format(comb,big.mark=".")))), column(4,div(class="metric", "Custo total", tags$b(rs(custo)))), column(4,div(class="metric", "Chance de Sena", tags$b(paste0(pct(pS,5), "  (", um_em(pS), ")")))))
   })
-  output$tsim <- renderTable({
-    s <- sim()
-    data.frame(Medida = c("Apostas feitas", "Total gasto", "Chance de ao menos uma Sena",
-                          "De 10.000 pessoas simuladas, sem nenhuma Sena", "Sem sequer uma quadra"),
-               Valor = c(s$D, rs(s$D * choose(input$n, 6) * input$preco), pct(-expm1(s$D * log1p(-s$p[3]))),
-                         sum(s$x[4, ] == 0), sum(colSums(s$x[2:4, , drop = FALSE]) == 0)))
+  output$aposta_tabela <- renderTable({
+    n <- length(input$aposta_dezenas); shiny::validate(shiny::need(n >= 6, "Escolha pelo menos seis dezenas.")); data.frame(Faixa=c("Pelo menos uma Quadra", "Pelo menos uma Quina", "Sena"), Probabilidade=c(pct(prob_faixa(n,4),5), pct(prob_faixa(n,5),5), pct(prob_faixa(n,6),7)), `Chance aproximada`=c(um_em(prob_faixa(n,4)),um_em(prob_faixa(n,5)),um_em(prob_faixa(n,6))), check.names=FALSE)
   })
-  output$gsim <- renderPlot({
-    q <- sim()$x[2, ]
-    escuro()
-    barplot(table(factor(q, 0:max(q))), col = "#2dd4bf", border = NA,
-            xlab = "Sorteios com exatamente 4 acertos", ylab = "Pessoas")
-  })
-  output$taniv <- renderTable({
-    shiny::validate(need(length(input$dez) == 6, "Escolha exatamente 6 dezenas."))
-    req(input$apostas >= 0)
-    d <- as.numeric(input$dez)
-    a <- sum(d <= 12); b <- sum(d > 12 & d <= 31)
-    peso <- input$r1^a * input$r2^b / sum(g$p * input$r1^g$a * input$r2^g$b)
-    lambda <- input$apostas / TOTAL * peso
-    parte <- if (lambda > 0) -expm1(-lambda) / lambda else 1
-    data.frame(Medida = c("Dezenas até 12", "Dezenas até 31", "Popularidade vs. combinação média",
-                          "Outros ganhadores esperados", "Fração esperada do prêmio, se acertar", "Sorteios com este nº de dezenas até 31"),
-               Valor = c(a, a + b, format(round(peso, 2), decimal.mark = ","), format(round(lambda, 1), decimal.mark = ","),
-                         pct(parte), pct(dhyper(a + b, 31, 29, 6))))
-  })
-  output$tutil <- renderTable({
-    req(input$W > input$preco, input$J >= 0, input$preco > 0)
-    r <- utilidade(input$tipo, input$W, input$J, 1 / TOTAL, input$preco)
-    data.frame(Medida = c("Valor esperado líquido", "Preço máximo que aceitaria pagar", "Equivalente certo se apostar", "Aposta?"),
-               Valor = c(rs(input$J / TOTAL - input$preco), rs(r$cmax, 4), rs(r$ec), if (r$cmax > input$preco) "Sim" else "Não"))
-  })
-  output$topor <- renderTable({
-    req(input$preco)
-    a <- choose(input$n, 6) * input$preco * input$sem * 52
-    i <- input$juro / 100
-    final <- if (i == 0) a * input$anos else a * ((1 + i)^input$anos - 1) / i
-    data.frame("Gasto por ano" = rs(a), "Gasto total" = rs(a * input$anos), "Se investisse" = rs(final), check.names = FALSE)
-  })
-  output$mitos <- renderUI({
-    why <- c("Os sorteios são independentes.", "Todas as combinações de 6 são equiprováveis.",
-             "Cada concurso começa do zero.", "A chance é a mesma; só pode mudar a divisão do prêmio.")
-    lapply(1:4, function(k) {
-      r <- input[[paste0("q", k)]]
-      if (length(r)) p(strong(paste0("Pergunta ", k, ": ", if (r == "Não") "certo. " else "não é bem assim. ")), why[k])
-    })
-  })
+  output$aposta_explicacao <- renderUI({ n<-length(input$aposta_dezenas); shiny::validate(shiny::need(n >= 6, "Escolha pelo menos seis dezenas.")); k<-choose(n,6); HTML(if (k==1) "<b>O que isso significa?</b> Seis dezenas formam uma única combinação: é a aposta simples. Marcando sete, o mesmo cartão passa a cobrir 7 combinações, com custo e chance de Sena 7 vezes maiores." else sprintf("<b>O que muda?</b> Com %d dezenas, você cobre %s combinações de seis números. A chance de Sena e o custo são %s vezes os da aposta simples.", n, format(k,big.mark=".",decimal.mark=","), format(k,big.mark=".",decimal.mark=","))) })
+  
   dados <- reactive({
     f <- if (!is.null(input$csv)) input$csv$datapath else ARQ
-    shiny::validate(need(file.exists(f), "Envie o CSV gerado pelo projeto."))
-    d <- read.csv(f)
-    shiny::validate(need(all(c("concurso", "data", paste0("d", 1:6)) %in% names(d)), "O CSV precisa de concurso, data e d1 a d6."))
-    d[order(d$concurso), ]
+    shiny::validate(shiny::need(file.exists(f), "A base histórica não está disponível. Carregue um CSV na aba Laboratório > Dados."))
+    d <- tryCatch(read.csv(f, stringsAsFactors=FALSE), error=function(e) NULL)
+    shiny::validate(shiny::need(!is.null(d), "Não foi possível ler o CSV."), shiny::need(all(c("concurso","data",paste0("d",1:6)) %in% names(d)), "O CSV precisa conter concurso, data e d1 a d6."))
+    d[order(d$concurso),]
   })
-  base <- reactive(table(factor(unlist(dados()[paste0("d", 1:6)]), 1:60)))
-  i <- reactiveVal(1)
-  observeEvent(dados(), i(nrow(dados())))
-  observeEvent(input$ant, i(max(1, i() - 1)))
-  observeEvent(input$prox, i(min(nrow(dados()), i() + 1)))
-  observeEvent(input$ult, i(nrow(dados())))
-  observeEvent(input$alea, i(sample(nrow(dados()), 1)))
-  atual <- reactive(dados()[min(i(), nrow(dados())), ])
-  dezenas <- reactive(sort(as.numeric(atual()[paste0("d", 1:6)])))
-  output$bolas <- renderUI({
-    n <- if (file.exists(ARQ) || !is.null(input$csv)) dezenas() else 1:6
-    div(lapply(sprintf("%02d", n), span, class = "bola"))
+  dados_ok <- reactive({ tryCatch(dados(), error=function(e) NULL) })
+  dezenas_atual <- reactive({ d<-dados_ok(); if(is.null(d)) return(1:6); as.numeric(d[nrow(d),paste0("d",1:6)]) })
+  output$bolas_topo <- renderUI({ d<-dados_ok(); req(d); tagList(p(paste("Último concurso da base:", d$concurso[nrow(d)])), div(lapply(sprintf("%02d",sort(dezenas_atual())),span,class="bola"))) })
+  output$qual <- renderText({ d<-dados(); i<-idx(); paste("Concurso",d$concurso[i],"em",format(as.Date(d$data[i]),"%d/%m/%Y")) })
+  idx <- reactiveVal(1)
+  observeEvent(dados_ok(), { d<-dados_ok(); if(!is.null(d)) idx(nrow(d)) })
+  observeEvent(input$ant,{d<-dados();idx(max(1,idx()-1))})
+  observeEvent(input$prox,{d<-dados();idx(min(nrow(d),idx()+1))})
+  observeEvent(input$ult,{d<-dados();idx(nrow(d))})
+  observeEvent(input$alea,{d<-dados();idx(sample(seq_len(nrow(d)),1))})
+  output$grade <- renderUI({ d<-dados(); n<-as.numeric(d[idx(),paste0("d",1:6)]); div(class="grade", lapply(1:60,function(k) div(class=paste("casa",if(k%in%n)"on"),sprintf("%02d",k)))) })
+  output$top <- renderTable({ d<-dados(); f<-sort(table(factor(unlist(d[paste0("d",1:6)]),levels=1:60)),decreasing=TRUE); z<-head(f,6); data.frame(Dezena=names(z),Vezes=as.integer(z)) })
+  
+  hist_match <- eventReactive(input$testar_dezenas, {
+    req(length(input$minhas_dezenas)==6); d<-dados(); pick<-as.numeric(input$minhas_dezenas); mat<-as.matrix(d[paste0("d",1:6)]); hits<-apply(mat,1,function(x)sum(pick%in%as.numeric(x))); data.frame(concurso=d$concurso,data=d$data,acertos=hits)
   })
-  output$qual <- renderText(paste("Concurso", atual()$concurso, "em", format(as.Date(atual()$data), "%d/%m/%Y")))
-  output$grade <- renderUI({
-    n <- dezenas()
-    div(class = "grade", lapply(1:60, function(k) div(class = paste("casa", if (k %in% n) "on"), sprintf("%02d", k))))
+  output$resultado_historico <- renderUI({ h<-hist_match(); tagList(fluidRow(column(4,div(class="metric","Quadras históricas",tags$b(sum(h$acertos==4)))),column(4,div(class="metric","Quinas históricas",tags$b(sum(h$acertos==5)))),column(4,div(class="metric","Senas históricas",tags$b(sum(h$acertos==6))))), div(class="callout", sprintf("Apostar essa combinação nos %d concursos da base custaria %s ao preço de %s por aposta. Quadra, Quina e Sena são as três faixas premiadas. O passado não muda a chance do próximo sorteio.", nrow(h), rs(nrow(h)*PRECO_PADRAO), rs(PRECO_PADRAO)))) })
+  output$ultimos_acertos <- renderTable({ h<-hist_match(); z<-h[h$acertos>=4,]; if(nrow(z)==0)return(data.frame(Mensagem="Nenhum concurso com quatro ou mais acertos nesta base.")); head(z[order(-z$acertos),],10) })
+  output$linha_acertos <- renderPlot({ h<-hist_match(); plot(h$concurso,h$acertos,type="h",col="#2dd4bf",lwd=2,xlab="Concurso",ylab="Dezenas coincidentes",main="Acertos da combinação nos concursos históricos",ylim=c(0,6)); abline(h=4:6,lty=3,col="#9db0c8") })
+  
+  output$bolao_metricas <- renderUI({ m<-input$bolao_combos; cot<-input$bolao_cotas; custo<-m*input$bolao_preco; p<-min(1,m/TOTAL); caixa<-function(t,v) column(6,div(class="metric",t,tags$b(v))); tagList(fluidRow(caixa("Custo total do bolão",rs(custo)),caixa("Custo por cota",rs(custo/cot))),fluidRow(caixa("Chance de Sena do bolão",um_em(p)),caixa("Prêmio por cota",rs(input$bolao_premio/cot))),p(class="small-note","Prêmio por cota = prêmio hipotético dividido pelo número de cotas, supondo que o bolão seja o único ganhador. A chance de Sena é o número de combinações dividido por 50.063.860.")) })
+  output$datas_resultado <- renderUI({
+    d<-as.integer(input$datas_dezenas); shiny::validate(shiny::need(length(d)==6,"Escolha exatamente seis dezenas.")); n31<-sum(d<=31); n12<-sum(d<=12)
+    k<-0:6; rel<-1.26^n31/sum(dhyper(k,31,29,6)*1.26^k)-1
+    tagList(fluidRow(column(4,div(class="metric","Dezenas que podem ser dias do mês (1 a 31)",tags$b(n31))),column(4,div(class="metric","Chance de Sena",tags$b("1 em 50.063.860"))),column(4,div(class="metric","Ganhadores a dividir o prêmio, frente à média",tags$b(paste0(if(rel>=0) "+" else "",round(100*rel),"%"))))),
+            p(sprintf("Como ler: se esta combinação fosse sorteada, esperaríamos cerca de %d%% %s ganhadores do que num sorteio típico, que tem em torno de 3 dezenas de 1 a 31. Isso não altera a sua chance de acertar.", abs(round(100*rel)), if(rel>=0) "mais" else "menos")), p(class="small-note", sprintf("Há %d dezenas entre 1 e 12, que servem como dia ou mês. A comparação extrapola uma associação observada nos sorteios de 2009 a 2026 (cerca de 26%% mais ganhadores por dezena de 1 a 31). É uma ilustração, não uma previsão. O período começa em 2009 porque a análise precisa da arrecadação, ausente em quase todos os concursos anteriores da base.", n12)))
   })
-  output$top <- renderTable({
-    f <- sort(base(), decreasing = TRUE)[1:5]
-    data.frame(Dezena = names(f), Vezes = as.integer(f))
+  
+  criar_rodada_quiz <- function() {
+    bol <- grep("bol", sapply(QUIZ, `[[`, "q"), ignore.case = TRUE)
+    ids <- sample(c(sample(bol, 2), sample(setdiff(seq_along(QUIZ), bol), 6)))
+    list(ids = ids, choices = lapply(ids, function(id) sample(QUIZ[[id]]$opts)))
+  }
+  quiz_state <- reactiveVal(criar_rodada_quiz())
+  quiz_submitted <- reactiveVal(FALSE)
+  observeEvent(input$novo_quiz,{ quiz_state(criar_rodada_quiz()); quiz_submitted(FALSE) })
+  output$quiz_ui <- renderUI({
+    rodada <- quiz_state()
+    ids <- rodada$ids
+    tagList(lapply(seq_along(ids), function(j) {
+      q <- QUIZ[[ids[j]]]
+      wellPanel(
+        h4(paste(j, ". ", q$q)),
+        radioButtons(paste0("quiz_", j), label = NULL, choices = rodada$choices[[j]], selected = character(0)),
+        actionButton(paste0("hint_", j), "Ver dica", class = "btn-sm"),
+        conditionalPanel(condition = sprintf("input.hint_%d > 0", j), div(class = "callout", strong("Dica: "), q$hint))
+      )
+    }))
   })
-  output$ghist <- renderPlot({
-    f <- base()
-    escuro()
-    barplot(f, col = "#2dd4bf", border = NA, las = 2, cex.names = 0.6, ylab = "Vezes sorteada")
-    abline(h = mean(f), lty = 2, col = "white")
+  observeEvent(input$corrigir_quiz,{ quiz_submitted(TRUE) })
+  output$quiz_resultado <- renderUI({
+    req(quiz_submitted())
+    ids <- quiz_state()$ids
+    ans <- vapply(seq_along(ids), function(j) { v <- input[[paste0("quiz_",j)]]; if (is.null(v)) "" else v }, character(1))
+    ok <- sum(vapply(seq_along(ids), function(j) identical(ans[j], QUIZ[[ids[j]]]$a), logical(1)))
+    nivel <- if (ok == 8) "Excelente: raciocínio afiado" else if (ok >= 6) "Bom desempenho: você está no caminho" else if (ok >= 3) "Vale explorar mais algumas ideias" else "Hora de investigar as probabilidades"
+    tagList(
+      h3(paste("Você acertou", ok, "de", length(ids))),
+      h4(nivel),
+      p("Confira as explicações: elas mostram o raciocínio por trás de cada resposta."),
+      lapply(seq_along(ids), function(j) {
+        q <- QUIZ[[ids[j]]]
+        acertou <- identical(ans[j], q$a)
+        div(class="callout", strong(paste0(if (acertou) "Correto · " else "Revisão · ", q$q)),
+            p(paste("Resposta correta:", q$a)), p(q$e))
+      })
+    )
   })
-  output$qui <- renderText({
-    f <- as.numeric(base()); e <- sum(f) / 60
-    x <- sum((f - e)^2 / e) * 59 / 54  # correção: 6 dezenas sem reposição
-    paste0("Teste de uniformidade: qui-quadrado = ", round(x, 1), ", p aproximado = ", round(pchisq(x, 59, lower.tail = FALSE), 3))
-  })
+  
+  sim <- reactive({ req(input$sim_anos,input$sim_sem,input$sim_n,input$sim_preco,input$sim_cartoes); D<-input$sim_anos*52*input$sim_sem; nc<-input$sim_cartoes; ks<-0:input$sim_n; pk<-dhyper(ks,6,54,input$sim_n); q<-c(sum(pk[ks<4]),sum(pk[ks==4]),sum(pk[ks==5]),sum(pk[ks>=6])); p<-diff(c(0,cumsum(q)^nc)); set.seed(2026); x<-rmultinom(5000,D,p); list(D=D,x=x,p=p,custo=D*nc*choose(input$sim_n,6)*input$sim_preco) })
+  output$sim_metricas <- renderUI({s<-sim(); chance<-1-(1-s$p[4])^s$D; fluidRow(column(3,div(class="metric","Concursos jogados por pessoa",tags$b(s$D))),column(3,div(class="metric","Gasto por pessoa",tags$b(rs(s$custo)))),column(3,div(class="metric","Chance de ao menos uma Sena",tags$b(pct(chance,5)))),column(3,div(class="metric","Sem Sena (de 5.000 simuladas)",tags$b(sum(s$x[4,]==0)))),column(3,div(class="metric","Sem nenhum prêmio (de 5.000)",tags$b(sum(colSums(s$x[2:4,,drop=FALSE])==0))))) })
+  output$sim_grafico <- renderPlot({s<-sim(); v<-colSums(s$x[2:4,,drop=FALSE]); tab<-table(cut(v,c(-1,0,1,2,5,10,Inf),labels=c("Nenhuma","1 vez","2 vezes","3 a 5","6 a 10","Mais de 10"))); par(bg="#121d33",fg="#9db0c8",col.axis="#e6eef8",col.lab="#e6eef8",col.main="#e6eef8"); barplot(tab,col="#2dd4bf",border=NA,xlab="Quantas vezes ganhou algum prêmio no período",ylab="Número de pessoas",main="Das 5.000 pessoas simuladas, quantas vezes cada uma ganhou?")})
+  
+  # Modelo de popularidade relativo por grupo; cenário ilustrativo, não dado observado de vendas.
+  g<-expand.grid(a=0:6,b=0:6);g<-g[g$a+g$b<=6,];g$p<-choose(12,g$a)*choose(19,g$b)*choose(29,6-g$a-g$b)/TOTAL
+  output$taniv <- renderTable({shiny::validate(shiny::need(length(input$dez)==6,"Escolha exatamente seis dezenas."));d<-as.numeric(input$dez);a<-sum(d<=12);b<-sum(d>12&d<=31);peso<-input$r1^a*input$r2^b/sum(g$p*input$r1^g$a*input$r2^g$b);lambda<-input$apostas/TOTAL*peso;parte<-if(lambda>0)-expm1(-lambda)/lambda else 1;data.frame(Indicador=c("Dezenas de 1 a 12", "Dezenas de 13 a 31", "Popularidade relativa estimada", "Outros ganhadores esperados", "Parcela esperada do prêmio se acertar"),Valor=c(a,b,round(peso,2),round(lambda,1),pct(parte,2)))})
+  output$aniv_texto <- renderUI({ req(length(input$dez)==6, input$apostas>0); d<-as.numeric(input$dez); peso<-input$r1^sum(d<=12)*input$r2^sum(d>12&d<=31)/sum(g$p*input$r1^g$a*input$r2^g$b); media<-input$apostas/TOTAL; l<-media*peso; parte<- -expm1(-l)/l; n<-function(x) format(round(x,1),decimal.mark=",",big.mark=".")
+  tagList(p(sprintf("Neste cenário, a combinação é %s vezes tão escolhida quanto uma combinação média. Se for sorteada, esperam-se %s outras apostas vencedoras (contra %s para a média).", n(peso), n(l), n(media))), p(sprintf("Em média, quem acertasse ficaria com %s do prêmio. Em um prêmio de R$ 1 bilhão, isso equivale a cerca de %s milhões.", pct(parte,1), paste("R$", n(1000*parte)))), p("Popularidade acima de 1 significa mais concorrentes pelo mesmo prêmio. A chance de sorteio é igual para todas as combinações.")) })
+  output$tutil <- renderTable({req(input$W>input$custo_util,input$J>=0);r<-utilidade(input$tipo,input$W,input$J,1/TOTAL,input$custo_util);data.frame(Medida=c("Valor esperado líquido (somente Sena)","Preço máximo no modelo", "Equivalente certo após apostar", "Decisão pelo critério do modelo"),Valor=c(rs(input$J/TOTAL-input$custo_util),rs(r$cmax,4),rs(r$ec),if(r$cmax>input$custo_util)"Apostaria" else "Não apostaria"))})
+  output$topor <- renderTable({a<-PRECO_PADRAO*input$op_apostas*52;i<-input$juro/100;n<-input$op_anos;fv<-if(i==0)a*n else a*((1+i)^n-1)/i;data.frame(Indicador=c("Gasto anual","Gasto acumulado sem rendimento","Valor futuro se aplicado ao fim de cada ano"),Valor=c(rs(a),rs(a*n),rs(fv)))})
+  output$ghist <- renderPlot({d<-dados();f<-table(factor(unlist(d[paste0("d",1:6)]),levels=1:60));par(bg="#121d33",fg="#9db0c8",col.axis="#9db0c8",col.lab="#e6eef8",col.main="#e6eef8");barplot(f,col="#2dd4bf",border=NA,las=2,cex.names=.65,ylab="Frequência observada",main="Frequência das 60 dezenas na base histórica");abline(h=mean(f),lty=2,col="white")})
+  output$qui <- renderText({d<-dados();f<-as.numeric(table(factor(unlist(d[paste0("d",1:6)]),levels=1:60)));e<-sum(f)/60;x<-sum((f-e)^2/e)*59/54;pv<-pchisq(x,59,lower.tail=FALSE);paste0("Qui-quadrado (ajustado para sorteio sem reposição) = ",format(round(x,2),decimal.mark=","),"; p-valor = ",format.pval(pv,digits=3,decimal.mark=","),". ",if(pv>0.05) "Ao nível de 5%, as diferenças entre as frequências são compatíveis com o acaso." else "Ao nível de 5%, rejeita-se a hipótese de frequências uniformes. Um resultado assim também pode ocorrer por acaso e não permite prever dezenas.")})
+  output$qui_blocos <- renderTable({ d<-dados(); n<-nrow(d); b<-pmin((seq_len(n)-1)%/%1000, max(0,n%/%1000-1))
+  do.call(rbind, lapply(split(d,b), function(z) { f<-tabulate(unlist(z[paste0("d",1:6)]),nbins=60); x<-sum((f-mean(f))^2/mean(f))*59/54; data.frame(Concursos=paste(min(z$concurso),"a",max(z$concurso)), `Qui-quadrado`=format(round(x,1),nsmall=1,decimal.mark=","), `p-valor`=format.pval(pchisq(x,59,lower.tail=FALSE),digits=2,eps=0.001,decimal.mark=","), check.names=FALSE) })) })
+  output$dep <- renderText({ d<-dados(); M<-as.matrix(d[paste0("d",1:6)]); r<-sapply(2:nrow(M), function(i) sum(M[i,] %in% M[i-1,])); obs<-tabulate(pmin(r,3)+1, nbins=4); pr<-c(dhyper(0:2,6,54,6), phyper(2,6,54,6,lower.tail=FALSE)); pv<-chisq.test(obs, p=pr)$p.value
+  paste0("Comparamos quantas dezenas cada concurso repete do anterior com o esperado em sorteios independentes e sem vício. p-valor = ", format.pval(pv,digits=2,decimal.mark=","), ". ", if(pv>0.05) "Ao nível de 5%, não há evidência de dependência entre concursos consecutivos." else "Ao nível de 5%, as repetições diferem do esperado.", " Este teste não avalia outras formas de dependência.") })
+  output$qui_dezena <- renderText({ d<-dados(); n<-nrow(d); ini<-(max(1,n%/%1000)-1)*1000+1; z<-d[ini:n,]; m<-nrow(z); f<-tabulate(unlist(z[paste0("d",1:6)]),nbins=60); desvio<-(f-m*0.1)/sqrt(m*0.1*0.9); i<-which.max(abs(desvio)); pa<-min(1,60*2*pnorm(-abs(desvio[i])))
+  paste0("No bloco mais recente, a dezena que mais se afasta do esperado é a ", i, " (", f[i], " vezes, contra cerca de ", round(m*0.1), "). Considerando que examinamos 60 dezenas, o p-valor ajustado (Bonferroni) é ", format(round(pa,2),decimal.mark=","), if(pa>0.05) ": nenhuma dezena, isoladamente, é significativa ao nível de 5%." else ": o desvio dessa dezena é significativo ao nível de 5%.", " Frequências, sozinhas, não demonstram irregularidade no sorteio.") })
 }
 
 shinyApp(ui, server)
