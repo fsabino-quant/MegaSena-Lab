@@ -87,7 +87,7 @@ ui <- navbarPage(
                                 div(class="callout", strong("Uma ideia fundamental: "), "nenhuma combinação tem maior chance de ser sorteada. O que pode mudar é quantas combinações você compra e, se acertar, com quantas pessoas divide o prêmio."),
                                 h4("Aprenda jogando"), actionButton("go_quiz", "Começar desafio dos mitos")
                        ),
-                       tabPanel("Monte sua aposta", br(),
+                       tabPanel("Monte a sua aposta", br(),
                                 p(class="section-intro", "Escolha quantas dezenas deseja marcar. O aplicativo mostra quantas combinações simples estão incluídas, quanto custa a aposta e como a chance muda."),
                                 sidebarLayout(
                                   sidebarPanel(selectizeInput("aposta_dezenas", "Escolha as suas dezenas", choices=1:60, selected=1:6, multiple=TRUE, options=list(maxItems=20)), numericInput("preco_simples", "Preço de uma combinação simples (R$)", PRECO_PADRAO, min=0.01, step=0.5),
