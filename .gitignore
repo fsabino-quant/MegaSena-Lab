@@ -1,0 +1,13 @@
+.RData
+.Rhistory
+.Rproj.user/
+.Ruserdata
+*.RData
+*.Rhistory
+.DS_Store
+
+# Configuracao de deploy
+rsconnect/
+
+# Arquivos pessoais e documentos externos
+Economia_da_Sorte.pdf

@@ -1,0 +1,67 @@
+{
+  "acumulado": true,
+  "dataApuracao": "08/12/2026",
+  "dataProximoConcurso": "10/12/2026",
+  "dezenasSorteadasOrdemSorteio": [
+    "36",
+    "59",
+    "53",
+    "30",
+    "28",
+    "44"
+  ],
+  "exibirDetalhamentoPorCidade": false,
+  "id": null,
+  "indicadorConcursoEspecial": 1,
+  "listaDezenas": [
+    "28",
+    "30",
+    "36",
+    "44",
+    "53",
+    "59"
+  ],
+  "listaDezenasSegundoSorteio": null,
+  "listaMunicipioUFGanhadores": [],
+  "listaRateioPremio": [
+    {
+      "descricaoFaixa": "6 acertos",
+      "faixa": 1,
+      "numeroDeGanhadores": 0,
+      "valorPremio": 0.0
+    },
+    {
+      "descricaoFaixa": "5 acertos",
+      "faixa": 2,
+      "numeroDeGanhadores": 15,
+      "valorPremio": 50698.15
+    },
+    {
+      "descricaoFaixa": "4 acertos",
+      "faixa": 3,
+      "numeroDeGanhadores": 1350,
+      "valorPremio": 804.73
+    }
+  ],
+  "listaResultadoEquipeEsportiva": null,
+  "localSorteio": "ESPAÇO DA SORTE",
+  "nomeMunicipioUFSorteio": "SÃO PAULO, SP",
+  "nomeTimeCoracaoMesSorte": "\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000",
+  "numero": 3096,
+  "numeroConcursoAnterior": 3095,
+  "numeroConcursoFinal_0_5": 3100,
+  "numeroConcursoProximo": 3097,
+  "numeroJogo": 2,
+  "observacao": "",
+  "premiacaoContingencia": null,
+  "tipoJogo": "MEGA_SENA",
+  "tipoPublicacao": 3,
+  "ultimoConcurso": true,
+  "valorArrecadado": 24809064.0,
+  "valorAcumuladoConcurso_0_5": 8446023.09,
+  "valorAcumuladoConcursoEspecial": 178207500.69,
+  "valorAcumuladoProximoConcurso": 3041888.95,
+  "valorEstimadoProximoConcurso": 7000000.0,
+  "valorSaldoReservaGarantidora": 0.0,
+  "valorTotalPremioFaixaUm": 0.0
+}
