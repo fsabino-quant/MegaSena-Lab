@@ -115,13 +115,13 @@ install.packages(c(
 
 ## Como citar
 
-da Silva, Fernando B. Sabino (2026). *MegaSena Lab: Probabilidade, simulação e economia
-das loterias*. ALEA | Applied Research & Analytics.
-GitHub: https://github.com/fsabino-quant/MegaSena-Lab
+da Silva, Fernando B. Sabino (2026). *MegaSena Lab: Probabilidade, simulação e economia das loterias*. ALEA | Applied Research & Analytics.
+
+Repositório: https://github.com/fsabino-quant/MegaSena-Lab
 
 ## Autor
 
-**Fernando Sabino**
+**Fernando B. Sabino**
 
 Professor de Economia e Estatística  
 Universidade Federal do Rio Grande do Sul (UFRGS)
