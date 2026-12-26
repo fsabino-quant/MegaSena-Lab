@@ -112,6 +112,7 @@ install.packages(c(
   "stringr", "readr", "tidyr", "lubridate",
   "ggplot2", "MASS", "broom"
 ))
+```
 
 ## Como citar
 
