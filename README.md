@@ -3,7 +3,7 @@
 
 **ALEA | Applied Research & Analytics**
 
-[**Abrir o aplicativo interativo**](https://connect.posit.cloud/fernandobsabino/content/01a2b026-b40a-4811-fa58-0fcf80e693ef)
+[**Abrir o aplicativo interativo**](https://01a2b026-b40a-4811-fa58-0fcf80e693ef.share.connect.posit.cloud/)
 
 ## Sobre o projeto
 
@@ -127,7 +127,7 @@ Repositório: https://github.com/fsabino-quant/MegaSena-Lab
 Professor de Economia e Estatística  
 Universidade Federal do Rio Grande do Sul (UFRGS)
 
-- [Página institucional – FCE/UFRGS](https://www.ufrgs.br/fce/fernando-augusto-boeira-sabino-da-silva/)
+- [Página institucional - FCE/UFRGS](https://www.ufrgs.br/fce/fernando-augusto-boeira-sabino-da-silva/)
 - [GitHub](https://github.com/fsabino-quant)
 
 **ALEA | Applied Research & Analytics**

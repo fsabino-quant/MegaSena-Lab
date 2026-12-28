@@ -1,4 +1,4 @@
-# Mega-Sena — Efeito aniversário
+# Mega-Sena - Efeito aniversário
 # ALEA | Applied Research & Analytics
 
 options(stringsAsFactors = FALSE)
